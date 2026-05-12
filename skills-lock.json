@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "skills": {
+    "audit-readiness": {
+      "source": "vm0-ai/vm0-skills",
+      "sourceType": "github",
+      "computedHash": "28886836f6e299b7fe15673379a8cac26c2f2863e0e9d5508660fc750a65c862"
+    },
+    "audit-support": {
+      "source": "anthropics/knowledge-work-plugins",
+      "sourceType": "github",
+      "computedHash": "093b88cb73f43f3d14e69cc9b52b9e97b9133e8fd89ec120eef9eb1fa4927c35"
+    },
+    "build-dashboard": {
+      "source": "anthropics/knowledge-work-plugins",
+      "sourceType": "github",
+      "computedHash": "c6f7389af8916262ce81073af1f4d960e3b86b696a51bd1916b140401991f6e7"
+    },
+    "cfo-finance": {
+      "source": "aviskaar/open-org",
+      "sourceType": "github",
+      "computedHash": "aef2776de492c21c67a54d99d06dd427e707b7fda322185dfdbe3c715802c5b2"
+    },
+    "controlling-costs": {
+      "source": "axiomhq/skills",
+      "sourceType": "github",
+      "computedHash": "4d92eee127c03f97a0904afefce136857c77640986b545d011fbf29012ff7810"
+    },
+    "excel-automation": {
+      "source": "daymade/claude-code-skills",
+      "sourceType": "github",
+      "computedHash": "0ec184a4b2e9435fa2df5abb54facd24c72dc3734d3c54a1853dc429b1644251"
+    },
+    "excel-data-analyzer": {
+      "source": "mineru98/skills-store",
+      "sourceType": "github",
+      "computedHash": "1b60ac0e2d309b1495ca389b476090e9f755cd6350869ad4b554e5d35a9dc009"
+    },
+    "excel-pivot-wizard": {
+      "source": "jst-well-dan/skill-box",
+      "sourceType": "github",
+      "computedHash": "d8caf12e4334335673b5084219470c2f857fbdda151097649bc574e9629c92ed"
+    },
+    "finance-expert": {
+      "source": "personamanagmentlayer/pcl",
+      "sourceType": "github",
+      "computedHash": "83ff6d943fe47f1cec6c79b2d364303c2e058366c3fdfc6bc5938539cc914b33"
+    },
+    "funding-digest": {
+      "source": "anthropics/financial-services-plugins",
+      "sourceType": "github",
+      "computedHash": "74af651727bcae97a78c5ff858d2160550a7213cf94249175e1f512df6d19ff1"
+    },
+    "humanizer": {
+      "source": "softaworks/agent-toolkit",
+      "sourceType": "github",
+      "computedHash": "c948e831d5fdfbe2e1fbbba1ebf8ab410a8f077ba529ddd522fd9ae40e6cc653"
+    },
+    "kpi-dashboard-design": {
+      "source": "aj-geddes/useful-ai-prompts",
+      "sourceType": "github",
+      "computedHash": "288b9a6a0458f64a68ec31a838d2b287c28f22efe79cc7bd5b50fc03e895a082"
+    },
+    "pitch-deck": {
+      "source": "anthropics/financial-services-plugins",
+      "sourceType": "github",
+      "computedHash": "d468ac38a080a7361efa7b03de5123cd47d16856521bce2be1f0b689dfb30e02"
+    }
+  }
+}
