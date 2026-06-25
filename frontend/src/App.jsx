@@ -121,12 +121,39 @@ const validateColumns = (data, expectedColumns, moduleName) => {
   return true;
 };
 
+// Función recursiva para sanitizar objetos antes de guardarlos en Firestore, eliminando valores 'undefined'
+const cleanUndefined = (obj) => {
+  if (obj === null || obj === undefined) {
+    return '';
+  }
+  if (Array.isArray(obj)) {
+    return obj.map(item => cleanUndefined(item));
+  }
+  if (typeof obj === 'object') {
+    const cleaned = {};
+    Object.keys(obj).forEach(key => {
+      const val = obj[key];
+      cleaned[key] = val === undefined ? '' : cleanUndefined(val);
+    });
+    return cleaned;
+  }
+  return obj;
+};
+
 // Remapea las llaves de un objeto para que coincidan con las esperadas (ignora mayúsculas/minúsculas)
 const remapKeys = (data, expectedColumns) => {
   if (data.length === 0) return data;
-  const mapping = {};
-  const actualKeys = Object.keys(data[0]);
   
+  // Recopilar todas las llaves únicas presentes en cualquier objeto del array
+  const allKeys = new Set();
+  data.forEach(row => {
+    if (row && typeof row === 'object') {
+      Object.keys(row).forEach(k => allKeys.add(k));
+    }
+  });
+  const actualKeys = Array.from(allKeys);
+  
+  const mapping = {};
   expectedColumns.forEach(exp => {
     const normExp = normalizeStr(exp);
     const match = actualKeys.find(k => normalizeStr(k) === normExp);
@@ -137,7 +164,9 @@ const remapKeys = (data, expectedColumns) => {
     const newRow = {};
     actualKeys.forEach(k => {
       const targetKey = mapping[k] || k;
-      newRow[targetKey] = row[k];
+      const val = row[k];
+      // Convertir 'undefined' a una cadena vacía para evitar errores de Firestore
+      newRow[targetKey] = val === undefined ? '' : val;
     });
     return newRow;
   });
@@ -238,10 +267,55 @@ const Login = ({ setUser }) => {
   );
 };
 
+const UsuarioFormModal = ({ initialData, onClose, onSave }) => {
+  const [formData, setFormData] = useState(initialData || { nombre: '', email: '', password: '', rol: 'Colaborador' });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave(formData);
+    onClose();
+  };
+
+  return (
+    <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+      <div className="card" style={{ padding: '2rem', width: '400px', maxWidth: '90%', backgroundColor: 'white', borderRadius: '12px' }}>
+        <h3 style={{ marginBottom: '1.5rem', marginTop: 0 }}>{initialData ? '✏️ Editar Usuario' : '➕ Crear Usuario'}</h3>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="form-group">
+            <label style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--text-muted)' }}>Nombre Completo</label>
+            <input type="text" className="form-control" value={formData.nombre} onChange={e => setFormData({...formData, nombre: e.target.value})} required style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid #e2e8f0' }} />
+          </div>
+          <div className="form-group">
+            <label style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--text-muted)' }}>Correo Electrónico</label>
+            <input type="email" className="form-control" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} required style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid #e2e8f0' }} />
+          </div>
+          <div className="form-group">
+            <label style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--text-muted)' }}>Contraseña</label>
+            <input type="text" className="form-control" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} required style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid #e2e8f0' }} />
+          </div>
+          <div className="form-group">
+            <label style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--text-muted)' }}>Rol</label>
+            <select className="form-control" value={formData.rol} onChange={e => setFormData({...formData, rol: e.target.value})} style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <option value="Administrador">Administrador</option>
+              <option value="Colaborador">Colaborador</option>
+              <option value="Espectador">Espectador</option>
+            </select>
+          </div>
+          <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+            <button type="button" className="btn btn-slate" style={{ flex: 1, padding: '0.8rem' }} onClick={onClose}>Cancelar</button>
+            <button type="submit" className="btn btn-green" style={{ flex: 1, padding: '0.8rem' }}>Guardar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
 function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [proyectosData, setProyectosData] = useState([]);
+  const [usuariosData, setUsuariosData] = useState([]);
   const [selectedProject, setSelectedProject] = useState(null);
   const [dbStatus, setDbStatus] = useState('conectando');
 
@@ -265,6 +339,18 @@ function App() {
       setDbStatus('error');
     });
     return () => unsubscribe();
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const qUsuarios = query(collection(db, "usuarios"));
+    const unsubUsuarios = onSnapshot(qUsuarios, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      setUsuariosData(data);
+    }, (err) => {
+      console.error(err);
+    });
+    return () => unsubUsuarios();
   }, [user]);
 
   const handleManualSave = async (newProyecto) => {
@@ -331,6 +417,36 @@ function App() {
     }
   };
 
+  const handleAddUser = async (newUser) => {
+    try {
+      await addDoc(collection(db, "usuarios"), newUser);
+      alert('Usuario creado exitosamente');
+    } catch (e) {
+      alert('Error al crear usuario');
+    }
+  };
+
+  const handleUpdateUser = async (updatedUser) => {
+    try {
+      const { id, ...data } = updatedUser;
+      await updateDoc(doc(db, "usuarios", id), data);
+      alert('Usuario actualizado');
+    } catch (e) {
+      console.error("Error sync:", e);
+    }
+  };
+
+  const handleDeleteUser = async (id) => {
+    if (window.confirm("¿Estás seguro de eliminar este usuario?")) {
+      try {
+        await deleteDoc(doc(db, "usuarios", id));
+        alert('Usuario eliminado');
+      } catch (e) {
+        console.error("Error eliminando:", e);
+      }
+    }
+  };
+
   if (authLoading) return <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#0f172a', color: '#fff' }}>Cargando sistema...</div>;
   if (!user) return <Login setUser={setUser} />;
 
@@ -341,12 +457,15 @@ function App() {
           <div className="sidebar-logo">💰 REPORTE CTAS POR COBRAR</div>
           <nav className="nav-menu">
             <NavLink to="/informacion" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={() => setSelectedProject(null)}>
-              <div className="icon-box" style={{backgroundColor: '#e0f2fe'}}>📋</div> Información
+              <div className="icon-box">📋</div> Información
             </NavLink>
             <NavLink to="/proyectos" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={() => setSelectedProject(null)}>
-              <div className="icon-box" style={{backgroundColor: '#ffedd5'}}>📂</div> Proyectos
+              <div className="icon-box">📂</div> Proyectos
             </NavLink>
-            <NavLink to="/dashboard" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><div className="icon-box" style={{backgroundColor: '#fef08a'}}>📊</div> Dashboard General</NavLink>
+            <NavLink to="/presupuesto" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={() => setSelectedProject(null)}>
+              <div className="icon-box">📑</div> Detalles de Presupuestos
+            </NavLink>
+            <NavLink to="/dashboard" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><div className="icon-box">📊</div> Dashboard General</NavLink>
           </nav>
 
           <div style={{ marginTop: 'auto', padding: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
@@ -362,7 +481,7 @@ function App() {
             <div style={{ marginTop: '1rem', padding: '0.5rem', borderRadius: '6px', fontSize: '0.7rem', backgroundColor: dbStatus === 'conectado' ? '#065f46' : '#991b1b', color: 'white', textAlign: 'center' }}>
               {dbStatus === 'conectado' ? '✅ NUBE SINCRONIZADA' : `❌ NUBE: ${dbStatus.toUpperCase()}`}
             </div>
-            <button onClick={() => signOut(auth)} style={{ width: '100%', marginTop: '1rem', padding: '0.5rem', backgroundColor: 'transparent', border: '1px solid #ef4444', color: '#ef4444', borderRadius: '6px', cursor: 'pointer', fontSize: '0.75rem' }}>Cerrar Sesión</button>
+            <button onClick={() => { signOut(auth); setUser(null); }} style={{ width: '100%', marginTop: '1rem', padding: '0.5rem', backgroundColor: 'transparent', border: '1px solid #ef4444', color: '#ef4444', borderRadius: '6px', cursor: 'pointer', fontSize: '0.75rem' }}>Cerrar Sesión</button>
           </div>
         </aside>
 
@@ -370,9 +489,9 @@ function App() {
           <h1 className="page-title" style={{ marginBottom: '1.5rem' }}>REPORTE CTAS POR COBRAR</h1>
           <Routes>
             <Route path="/" element={<ProyectosModule proyectosData={proyectosData} selectedProject={selectedProject} setSelectedProject={setSelectedProject} />} />
-            <Route path="/informacion" element={<InformacionModule proyectosData={proyectosData} onSaveManual={handleManualSave} onUpload={handleProyectoFileUpload} onClear={handleClearAll} onUpdateProject={handleUpdateProject} />} />
+            <Route path="/informacion" element={<InformacionModule proyectosData={proyectosData} usuariosData={usuariosData} onSaveManual={handleManualSave} onUpload={handleProyectoFileUpload} onClear={handleClearAll} onUpdateProject={handleUpdateProject} onAddUser={handleAddUser} onUpdateUser={handleUpdateUser} onDeleteUser={handleDeleteUser} />} />
             <Route path="/proyectos" element={<ProyectosModule proyectosData={proyectosData} selectedProject={selectedProject} setSelectedProject={setSelectedProject} onUpdateProject={handleUpdateProject} />} />
-            <Route path="/presupuesto" element={<Presupuesto />} />
+            <Route path="/presupuesto" element={<Presupuesto proyectosData={proyectosData} />} />
             <Route path="/costo" element={<CostoFinanciero />} />
             <Route path="/dashboard" element={<Dashboard proyectosData={proyectosData} selectedProject={selectedProject} setSelectedProject={setSelectedProject} />} />
           </Routes>
@@ -382,10 +501,12 @@ function App() {
   );
 }
 
-const InformacionModule = ({ proyectosData, onSaveManual, onUpload, onClear, onUpdateProject }) => {
+const InformacionModule = ({ proyectosData, usuariosData, onSaveManual, onUpload, onClear, onUpdateProject, onAddUser, onUpdateUser, onDeleteUser }) => {
   const [activeTab, setActiveTab] = useState('proyectos');
   const [showProyectoForm, setShowProyectoForm] = useState(false);
   const [editingProject, setEditingProject] = useState(null);
+  const [showUserForm, setShowUserForm] = useState(false);
+  const [editingUser, setEditingUser] = useState(null);
 
   return (
     <div className="card">
@@ -398,17 +519,34 @@ const InformacionModule = ({ proyectosData, onSaveManual, onUpload, onClear, onU
       {activeTab === 'usuarios' && (
         <div style={{ animation: 'fadeIn 0.3s ease-in' }}>
           <h3 style={{ marginBottom: '1.5rem' }}>👥 Gestión de Colaboradores (Firestore)</h3>
+          <div style={{ marginBottom: '1rem' }}>
+            <button className="btn btn-green" onClick={() => setShowUserForm(true)}>➕ CREAR USUARIO</button>
+          </div>
           <div className="table-container" style={{ border: '1px solid var(--border-color)', borderRadius: '8px' }}>
             <table style={{ width: '100%', fontSize: '0.85rem' }}>
               <thead style={{ backgroundColor: '#f4f6f8' }}>
-                <tr><th>Nombre / Email</th><th>Rol</th><th>Acciones</th></tr>
+                <tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Contraseña</th><th>Acciones</th></tr>
               </thead>
               <tbody>
                 <tr style={{ borderBottom: '1px solid #eee' }}>
-                  <td style={{ padding: '1rem' }}>Admin Maestro (admin@control.com)</td>
+                  <td style={{ padding: '1rem' }}>Admin Maestro</td>
+                  <td style={{ padding: '1rem' }}>admin@control.com</td>
                   <td style={{ textAlign: 'center' }}>Administrador</td>
-                  <td style={{ textAlign: 'right' }}>🛡️ Sistema</td>
+                  <td style={{ textAlign: 'center' }}>***</td>
+                  <td style={{ textAlign: 'center' }}>🛡️ Sistema</td>
                 </tr>
+                {usuariosData && usuariosData.map((u, i) => (
+                  <tr key={i} style={{ borderBottom: '1px solid #eee', transition: 'background 0.2s' }} onMouseOver={e => e.currentTarget.style.backgroundColor = '#f8fafc'} onMouseOut={e => e.currentTarget.style.backgroundColor = 'transparent'}>
+                    <td style={{ padding: '1rem' }}>{u.nombre || '-'}</td>
+                    <td style={{ padding: '1rem' }}>{u.email}</td>
+                    <td style={{ textAlign: 'center' }}>{u.rol}</td>
+                    <td style={{ textAlign: 'center' }}>{u.password}</td>
+                    <td style={{ textAlign: 'center' }}>
+                       <button className="btn btn-yellow" style={{ padding: '0.3rem 0.6rem', fontSize: '0.7rem', marginRight: '0.5rem' }} onClick={() => setEditingUser(u)}>✏️</button>
+                       <button className="btn" style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.3rem 0.6rem', fontSize: '0.7rem' }} onClick={() => onDeleteUser(u.id)}>🗑️</button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -416,6 +554,8 @@ const InformacionModule = ({ proyectosData, onSaveManual, onUpload, onClear, onU
         </div>
       )}
 
+      {showUserForm && <UsuarioFormModal onClose={() => setShowUserForm(false)} onSave={onAddUser} />}
+      {editingUser && <UsuarioFormModal initialData={editingUser} onClose={() => setEditingUser(null)} onSave={(updated) => { onUpdateUser(updated); setEditingUser(null); }} />}
       {activeTab === 'proyectos' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', animation: 'fadeIn 0.3s ease-in' }}>
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '1rem', padding: '1rem 1.5rem', backgroundColor: '#f4f6f8', borderRadius: '8px', flexWrap: 'wrap' }}>
@@ -2447,7 +2587,7 @@ const INGRESOS_ROWS = [
   { id: 'ingresos', label: 'INGRESOS', pago: '30D' }
 ];
 
-const PresupuestoDetalle = ({ project }) => {
+const PresupuestoDetalle = ({ project, children, selectedEtapa, hideExtraDetails = false }) => {
   const [presupuestoData, setPresupuestoData] = useState([]);
   const projectID = project ? (project['Código Proyecto'] || project['CÓDIGO PROYECTO']) : 'TEMP';
 
@@ -2744,7 +2884,7 @@ const PresupuestoDetalle = ({ project }) => {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', width: '100%', alignItems: 'center' }}>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', backgroundColor: '#f8fafc', padding: '0.5rem 1rem', borderRadius: '8px' }}>
             <span style={{ fontWeight: 'bold', fontSize: '0.75rem', color: '#64748b' }}>CLIENTE</span>
-            <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#0f172a' }}>{project.Cliente || 'PETROECUADOR'}</span>
+            <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#0f172a' }}>{project.Cliente || project['Cliente'] || 'PETROECUADOR'}</span>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', backgroundColor: '#f8fafc', padding: '0.5rem 1rem', borderRadius: '8px' }}>
             <span style={{ fontWeight: 'bold', fontSize: '0.75rem', color: '#64748b' }}>PROCESO</span>
@@ -2752,58 +2892,60 @@ const PresupuestoDetalle = ({ project }) => {
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', backgroundColor: '#f8fafc', padding: '0.5rem 1rem', borderRadius: '8px' }}>
             <span style={{ fontWeight: 'bold', fontSize: '0.75rem', color: '#64748b' }}>PROYECTO</span>
-            <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#0f172a' }}>{project.Nombre || 'INTERCONEXIÓN DE EQUIPOS GUANTA'}</span>
+            <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#0f172a' }}>{project.Nombre || project['Nombre Proyecto'] || 'INTERCONEXIÓN DE EQUIPOS GUANTA'}</span>
           </div>
-          <div style={{ display: 'flex', gap: '0.8rem', alignItems: 'center', justifyContent: 'flex-end' }}>
-            <label className="btn btn-purple" style={{ cursor: 'pointer', padding: '0.5rem 1rem', fontSize: '0.8rem' }}>
-              <span>📄</span> CARGA MASIVA MATRIZ EXCEL
-              <input type="file" style={{ display: 'none' }} accept=".xlsx, .xls" onChange={handleFileUpload} />
-            </label>
-            <button className="btn" style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem 1rem', fontSize: '0.8rem' }} onClick={() => {
-              const wb = XLSX.utils.book_new();
-              const wsData = [
-                ["FLUJO DE CAJA PROYECTADO - " + (project.Nombre || 'PROYECTO')],
-                ["PLAZO:", plazo + " MESES"],
-                [],
-                ["INDICADOR", "TOTAL", ...cols.map(c => c.monthStr + " " + c.yearStr)]
-              ];
-              
-              // Add Costos
-              COSTOS_ROWS.forEach(row => {
-                const vals = cols.map((_, i) => localMatrix[`${row.id}_${cols[i].index}`] || 0);
-                const sum = vals.reduce((a,b) => a+b, 0);
-                wsData.push([row.label, sum, ...vals]);
-              });
-              
-              // Add Ingresos
-              INGRESOS_ROWS.forEach(row => {
-                const vals = cols.map((_, i) => localMatrix[`${row.id}_${cols[i].index}`] || 0);
-                const sum = vals.reduce((a,b) => a+b, 0);
-                wsData.push([row.label, sum, ...vals]);
-              });
-              
-              const ws = XLSX.utils.aoa_to_sheet(wsData);
-              XLSX.utils.book_append_sheet(wb, ws, "Matriz");
-              XLSX.writeFile(wb, `Matriz_Flujo_${projectID}.xlsx`);
-            }}>📊 EXPORTAR</button>
-            <button className="btn" style={{ backgroundColor: '#3b82f6', color: 'white', padding: '0.5rem 1rem', fontSize: '0.8rem' }} onClick={async () => {
-              // Guardar Configuración de Cabecera
-              const settings = { plazo, mesInicio, anioInicio, costoFin, tRate };
-              await setDoc(doc(db, "presupuesto_settings", projectID), settings);
-              await setDoc(doc(db, "presupuesto_data", projectID), { items: presupuestoData });
-              
-              alert("✅ ¡Toda la configuración y datos de la matriz han sido guardados permanentemente!");
-            }}>💾 GUARDAR</button>
-            <button className="btn" style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.5rem 1rem', fontSize: '0.8rem' }} onClick={async () => {
-              if (window.confirm("⚠️ ¿Estás seguro de borrar TODA la matriz de presupuesto? Esto reseteará los valores a cero.")) {
-                setIsLoaded(false);
-                await deleteDoc(doc(db, "presupuesto_data", projectID));
-                setPresupuestoData([]);
-                setLocalMatrix({});
-                setTimeout(() => setIsLoaded(true), 500);
-              }
-            }}>🗑️ LIMPIAR</button>
-          </div>
+          {!hideExtraDetails && (
+            <div style={{ display: 'flex', gap: '0.8rem', alignItems: 'center', justifyContent: 'flex-end' }}>
+              <label className="btn btn-purple" style={{ cursor: 'pointer', padding: '0.5rem 1rem', fontSize: '0.8rem' }}>
+                <span>📄</span> CARGA MASIVA MATRIZ EXCEL
+                <input type="file" style={{ display: 'none' }} accept=".xlsx, .xls" onChange={handleFileUpload} />
+              </label>
+              <button className="btn" style={{ backgroundColor: '#10b981', color: 'white', padding: '0.5rem 1rem', fontSize: '0.8rem' }} onClick={() => {
+                const wb = XLSX.utils.book_new();
+                const wsData = [
+                  ["FLUJO DE CAJA PROYECTADO - " + (project.Nombre || 'PROYECTO')],
+                  ["PLAZO:", plazo + " MESES"],
+                  [],
+                  ["INDICADOR", "TOTAL", ...cols.map(c => c.monthStr + " " + c.yearStr)]
+                ];
+                
+                // Add Costos
+                COSTOS_ROWS.forEach(row => {
+                  const vals = cols.map((_, i) => localMatrix[`${row.id}_${cols[i].index}`] || 0);
+                  const sum = vals.reduce((a,b) => a+b, 0);
+                  wsData.push([row.label, sum, ...vals]);
+                });
+                
+                // Add Ingresos
+                INGRESOS_ROWS.forEach(row => {
+                  const vals = cols.map((_, i) => localMatrix[`${row.id}_${cols[i].index}`] || 0);
+                  const sum = vals.reduce((a,b) => a+b, 0);
+                  wsData.push([row.label, sum, ...vals]);
+                });
+                
+                const ws = XLSX.utils.aoa_to_sheet(wsData);
+                XLSX.utils.book_append_sheet(wb, ws, "Matriz");
+                XLSX.writeFile(wb, `Matriz_Flujo_${projectID}.xlsx`);
+              }}>📊 EXPORTAR</button>
+              <button className="btn" style={{ backgroundColor: '#3b82f6', color: 'white', padding: '0.5rem 1rem', fontSize: '0.8rem' }} onClick={async () => {
+                // Guardar Configuración de Cabecera
+                const settings = { plazo, mesInicio, anioInicio, costoFin, tRate };
+                await setDoc(doc(db, "presupuesto_settings", projectID), settings);
+                await setDoc(doc(db, "presupuesto_data", projectID), { items: presupuestoData });
+                
+                alert("✅ ¡Toda la configuración y datos de la matriz han sido guardados permanentemente!");
+              }}>💾 GUARDAR</button>
+              <button className="btn" style={{ backgroundColor: '#ef4444', color: 'white', padding: '0.5rem 1rem', fontSize: '0.8rem' }} onClick={async () => {
+                if (window.confirm("⚠️ ¿Estás seguro de borrar TODA la matriz de presupuesto? Esto reseteará los valores a cero.")) {
+                  setIsLoaded(false);
+                  await deleteDoc(doc(db, "presupuesto_data", projectID));
+                  setPresupuestoData([]);
+                  setLocalMatrix({});
+                  setTimeout(() => setIsLoaded(true), 500);
+                }
+              }}>🗑️ LIMPIAR</button>
+            </div>
+          )}
         </div>
         
         {/* Indicador de Estado de Sincronización */}
@@ -2847,7 +2989,7 @@ const PresupuestoDetalle = ({ project }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#475569' }}>AÑO</span>
             <select style={headerInputStyle} value={anioInicio} onChange={e => setAnioInicio(parseInt(e.target.value))}>
-              {[2023, 2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
+              {[2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030].map(y => <option key={y} value={y}>{y}</option>)}
             </select>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
@@ -2857,11 +2999,13 @@ const PresupuestoDetalle = ({ project }) => {
         </div>
       </div>
 
-      {/* 1. CONTROL DE COSTOS PROYECTADOS */}
+      {children && <div style={{ marginBottom: '1.5rem' }}>{children}</div>}
+
+      {/* 1. CONTROL DE COSTOS PRESUPUESTADOS */}
       <div style={sectionStyle}>
         <div style={{ padding: '1rem 1.5rem', backgroundColor: '#fff', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <div style={{ backgroundColor: '#4f46e5', color: 'white', width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.9rem' }}>1</div>
-          <h2 style={{ margin: 0, fontSize: '1.1rem', color: '#1e293b' }}>CONTROL DE COSTOS PROYECTADOS</h2>
+          <h2 style={{ margin: 0, fontSize: '1.1rem', color: '#1e293b' }}>CONTROL DE COSTOS PRESUPUESTADOS</h2>
         </div>
         <div style={{ overflowX: 'auto', padding: '1rem' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #e2e8f0' }}>
@@ -2874,7 +3018,7 @@ const PresupuestoDetalle = ({ project }) => {
               </tr>
             </thead>
             <tbody>
-              {COSTOS_ROWS.map(row => {
+              {(selectedEtapa ? COSTOS_ROWS.filter(r => r.label === selectedEtapa) : COSTOS_ROWS).map(row => {
                 const base = getRowBase(row.label);
                 return (
                   <tr key={row.id} style={{ transition: 'background-color 0.2s' }} onMouseOver={e => e.currentTarget.style.backgroundColor = '#f8fafc'} onMouseOut={e => e.currentTarget.style.backgroundColor = 'transparent'}>
@@ -2906,6 +3050,8 @@ const PresupuestoDetalle = ({ project }) => {
         </div>
       </div>
 
+      {!hideExtraDetails && (
+        <>
       {/* 2. PROYECCIÓN DE INGRESOS */}
       <div style={sectionStyle}>
         <div style={{ padding: '1rem 1.5rem', backgroundColor: '#fff', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -3178,6 +3324,8 @@ const PresupuestoDetalle = ({ project }) => {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
@@ -3271,11 +3419,391 @@ const ManualBudgetFormModal = ({ onClose, onSave }) => {
   );
 };
 
-const Presupuesto = () => (
-  <div className="card">
-    <p>Por favor, selecciona un proyecto para ver su presupuesto específico.</p>
-  </div>
-);
+const Presupuesto = ({ proyectosData = [] }) => {
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [selectedClientFilter, setSelectedClientFilter] = useState('');
+  const [selectedEtapa, setSelectedEtapa] = useState('');
+  const [costosPorEtapa, setCostosPorEtapa] = useState({});
+  const [rawData, setRawData] = useState([]);
+
+  useEffect(() => {
+    if (!selectedProjectId) {
+      setCostosPorEtapa({});
+      setRawData([]);
+      return;
+    }
+
+    if (selectedProjectId === 'CONSOLIDADO') {
+      const fetchAll = async () => {
+        try {
+          const snapshot = await getDocs(collection(db, "presupuesto_data"));
+          let totales = {};
+          let allData = [];
+          OFFICIAL_COST_LABELS.forEach(l => totales[l] = 0);
+          
+          snapshot.forEach(docSnap => {
+            const items = docSnap.data().items || [];
+            const pId = docSnap.id;
+            const proj = proyectosData.find(p => p['Código Proyecto'] === pId);
+            const cliente = proj ? (proj.Cliente || proj['Cliente'] || 'Desconocido') : 'Desconocido';
+            
+            if (selectedClientFilter && selectedClientFilter !== 'Todos' && cliente !== selectedClientFilter) {
+               return; // Skip this project since it doesn't match the client filter
+            }
+            
+            allData.push({ pId, cliente, items });
+
+            items.forEach(m => {
+              if (OFFICIAL_COST_LABELS.includes(m.Partida)) {
+                totales[m.Partida] += parseFloat(String(m.Monto || 0).replace(/[^0-9.-]+/g,"")) || 0;
+              }
+            });
+          });
+          setCostosPorEtapa(totales);
+          setRawData(allData);
+        } catch (e) {
+          console.error(e);
+        }
+      };
+      fetchAll();
+    } else {
+      const unsub = onSnapshot(doc(db, "presupuesto_data", selectedProjectId), (snapshot) => {
+        if (snapshot.exists()) {
+          const items = snapshot.data().items || [];
+          let totales = {};
+          OFFICIAL_COST_LABELS.forEach(l => totales[l] = 0);
+          
+          const proj = proyectosData.find(p => p['Código Proyecto'] === selectedProjectId);
+          const cliente = proj ? (proj.Cliente || proj['Cliente'] || 'Desconocido') : 'Desconocido';
+
+          items.forEach(m => {
+            if (OFFICIAL_COST_LABELS.includes(m.Partida)) {
+              totales[m.Partida] += parseFloat(String(m.Monto || 0).replace(/[^0-9.-]+/g,"")) || 0;
+            }
+          });
+          setCostosPorEtapa(totales);
+          setRawData([{ pId: selectedProjectId, cliente, items }]);
+        } else {
+          setCostosPorEtapa({});
+          setRawData([]);
+        }
+      });
+      return () => unsub();
+    }
+  }, [selectedProjectId, selectedClientFilter, proyectosData]);
+
+  const allClientsList = Array.from(new Set(proyectosData.map(p => p['Cliente'] || p['Cliente'] || 'Desconocido'))).filter(c => c && c !== 'Desconocido').sort();
+
+  const costoBase = selectedEtapa ? (costosPorEtapa[selectedEtapa] || 0) : 0;
+  const costoTotalBase = Object.values(costosPorEtapa).reduce((sum, val) => sum + val, 0);
+
+  // --- NUEVA LÓGICA: Distribución por clientes ---
+  const clientTotals = {};
+  let numProyectos = 0;
+  let clientSet = new Set();
+
+  rawData.forEach(d => {
+     let sum = 0;
+     d.items.forEach(m => {
+       if (OFFICIAL_COST_LABELS.includes(m.Partida)) {
+         if (!selectedEtapa || m.Partida === selectedEtapa) {
+            sum += parseFloat(String(m.Monto || 0).replace(/[^0-9.-]+/g,"")) || 0;
+         }
+       }
+     });
+     if (sum > 0) {
+        clientTotals[d.cliente] = (clientTotals[d.cliente] || 0) + sum;
+        numProyectos++;
+        clientSet.add(d.cliente);
+     }
+  });
+  const numClientes = clientSet.size;
+
+  const clientLabels = Object.keys(clientTotals).sort((a,b) => clientTotals[b] - clientTotals[a]);
+  const totalClientBase = clientLabels.reduce((sum, l) => sum + clientTotals[l], 0);
+
+  const clientChartData = {
+    labels: clientLabels,
+    datasets: [{
+      data: clientLabels.map(l => clientTotals[l]),
+      backgroundColor: [
+        '#1e3a8a', '#1e40af', '#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe', '#0f172a', '#334155', '#475569', '#64748b'
+      ],
+      borderWidth: 0,
+      hoverOffset: 10
+    }]
+  };
+  // -----------------------------------------------
+
+  const selectedProjectObj = proyectosData.find(p => p['Código Proyecto'] === selectedProjectId) || null;
+
+  const chartData = {
+    labels: OFFICIAL_COST_LABELS.filter(l => (costosPorEtapa[l] || 0) > 0),
+    datasets: [{
+      data: OFFICIAL_COST_LABELS.filter(l => (costosPorEtapa[l] || 0) > 0).map(l => costosPorEtapa[l]),
+      backgroundColor: [
+        '#0f172a', '#1e3a8a', '#1e40af', '#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe', '#e2e8f0'
+      ],
+      borderWidth: 0,
+      hoverOffset: 10
+    }]
+  };
+
+  const filtroCostosJSX = selectedProjectId ? (
+    <div className="card" style={{ borderLeft: '4px solid #8b5cf6', margin: selectedProjectObj ? 0 : undefined }}>
+      <h2 style={{ marginBottom: '1.5rem', color: 'var(--text-dark)', fontSize: '1.2rem' }}>💳 Filtro: Control de Costos Presupuestados</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: chartData.labels.length > 0 ? '1.2fr 1fr 1.5fr' : '1fr', gap: '2rem', alignItems: 'center' }}>
+        
+        {/* Lado izquierdo: Filtros */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div className="form-group">
+            <label style={{ fontWeight: 'bold' }}>Etapa de Costo</label>
+            <select
+              className="input-field"
+              value={selectedEtapa}
+              onChange={(e) => setSelectedEtapa(e.target.value)}
+              style={{ marginTop: '0.5rem' }}
+            >
+              <option value="">-- Selecciona la Etapa --</option>
+              {OFFICIAL_COST_LABELS.map(etapa => (
+                <option key={etapa} value={etapa}>{etapa}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label style={{ fontWeight: 'bold' }}>
+              Columna Base ($) {selectedEtapa ? '' : <span style={{ color: '#10b981' }}>- SUMA TOTAL</span>}
+            </label>
+            <div style={{ position: 'relative', marginTop: '0.5rem' }}>
+              <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b', fontWeight: 'bold' }}>$</span>
+              <input 
+                type="text" 
+                className="input-field" 
+                value={(selectedEtapa ? costoBase : costoTotalBase).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} 
+                readOnly 
+                style={{ backgroundColor: selectedEtapa ? '#f8fafc' : '#ecfdf5', fontWeight: 'bold', paddingLeft: '30px', color: selectedEtapa ? '#0f172a' : '#065f46', border: selectedEtapa ? '1px solid #cbd5e1' : '1px solid #10b981' }} 
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Lado central: Gráfico Pastel */}
+        {chartData.labels.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: '100%', maxWidth: '240px', height: '240px', position: 'relative' }}>
+              <Doughnut 
+                data={chartData}
+                options={{
+                  responsive: true,
+                  maintainAspectRatio: false,
+                  cutout: '65%',
+                  plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                      callbacks: {
+                        label: (context) => {
+                          const value = context.raw || 0;
+                          const percentage = ((value / costoTotalBase) * 100).toFixed(1);
+                          return ` $${value.toLocaleString('en-US', {minimumFractionDigits:2})} (${percentage}%)`;
+                        }
+                      }
+                    }
+                  }
+                }}
+              />
+              <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', textAlign: 'center' }}>
+                <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748b', fontWeight: 'bold' }}>TOTAL</span>
+                <span style={{ display: 'block', fontSize: '1rem', color: '#0f172a', fontWeight: 'bold' }}>${(costoTotalBase / 1000).toFixed(0)}k</span>
+              </div>
+            </div>
+            <p style={{ textAlign: 'center', fontSize: '0.8rem', color: '#64748b', marginTop: '1rem', fontWeight: 'bold' }}>Distribución de Bases ($)</p>
+          </div>
+        )}
+
+        {/* Lado derecho: Leyenda Detallada */}
+        {chartData.labels.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto', paddingRight: '10px' }}>
+            {chartData.labels.map((label, i) => {
+              const baseValue = chartData.datasets[0].data[i];
+              const color = chartData.datasets[0].backgroundColor[i % chartData.datasets[0].backgroundColor.length];
+              const isSelected = selectedEtapa === label;
+              return (
+                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.8rem', backgroundColor: isSelected ? '#f1f5f9' : '#fff', borderRadius: '6px', border: isSelected ? `1px solid ${color}` : '1px solid #e2e8f0', cursor: 'pointer', transition: 'all 0.2s ease' }} onClick={() => setSelectedEtapa(label)}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', overflow: 'hidden' }}>
+                    <div style={{ minWidth: '12px', height: '12px', borderRadius: '50%', backgroundColor: color }}></div>
+                    <span style={{ fontSize: '0.75rem', color: '#334155', fontWeight: isSelected ? 'bold' : 'normal', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={label}>
+                      {label}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#0f172a', marginLeft: '1rem' }}>
+                    ${baseValue.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+      </div>
+    </div>
+  ) : null;
+
+  const clientDistributionJSX = (selectedProjectId && clientLabels.length > 0) ? (
+    <div className="card" style={{ borderLeft: '4px solid #10b981', marginTop: '1.5rem', marginBottom: '1.5rem' }}>
+      <h2 style={{ marginBottom: '1.5rem', color: 'var(--text-dark)', fontSize: '1.2rem' }}>
+        📈 Distribución por Clientes {selectedEtapa ? `(${selectedEtapa})` : '(Todas las Etapas)'}
+      </h2>
+      
+      {/* Stats row */}
+      <div style={{ display: 'flex', gap: '2rem', marginBottom: '2rem' }}>
+        <div style={{ backgroundColor: '#f8fafc', padding: '1rem 1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0', flex: 1, display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ fontSize: '2rem' }}>🏢</div>
+          <div>
+            <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'bold' }}>PROYECTOS INVOLUCRADOS</div>
+            <div style={{ fontSize: '1.5rem', color: '#0f172a', fontWeight: 'bold' }}>{numProyectos}</div>
+          </div>
+        </div>
+        <div style={{ backgroundColor: '#f8fafc', padding: '1rem 1.5rem', borderRadius: '8px', border: '1px solid #e2e8f0', flex: 1, display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ fontSize: '2rem' }}>🤝</div>
+          <div>
+            <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'bold' }}>CLIENTES ACTIVOS</div>
+            <div style={{ fontSize: '1.5rem', color: '#0f172a', fontWeight: 'bold' }}>{numClientes}</div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '2rem', alignItems: 'center' }}>
+        
+        {/* Lado izquierdo: Gráfico Pastel de Clientes */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ width: '100%', maxWidth: '240px', height: '240px', position: 'relative' }}>
+            <Doughnut 
+              data={clientChartData}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '65%',
+                plugins: {
+                  legend: { display: false },
+                  tooltip: {
+                    callbacks: {
+                      label: (context) => {
+                        const value = context.raw || 0;
+                        const percentage = ((value / totalClientBase) * 100).toFixed(1);
+                        return ` $${value.toLocaleString('en-US', {minimumFractionDigits:2})} (${percentage}%)`;
+                      }
+                    }
+                  }
+                }
+              }}
+            />
+            <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', textAlign: 'center' }}>
+              <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748b', fontWeight: 'bold' }}>TOTAL</span>
+              <span style={{ display: 'block', fontSize: '1rem', color: '#0f172a', fontWeight: 'bold' }}>${(totalClientBase / 1000).toFixed(0)}k</span>
+            </div>
+          </div>
+          <p style={{ textAlign: 'center', fontSize: '0.8rem', color: '#64748b', marginTop: '1rem', fontWeight: 'bold' }}>Valores por Cliente ($)</p>
+        </div>
+
+        {/* Lado derecho: Leyenda de Clientes */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto', paddingRight: '10px' }}>
+          {clientLabels.map((label, i) => {
+            const val = clientTotals[label];
+            const color = clientChartData.datasets[0].backgroundColor[i % clientChartData.datasets[0].backgroundColor.length];
+            return (
+              <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.8rem', backgroundColor: '#fff', borderRadius: '6px', border: `1px solid #e2e8f0` }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', overflow: 'hidden' }}>
+                  <div style={{ minWidth: '12px', height: '12px', borderRadius: '50%', backgroundColor: color }}></div>
+                  <span style={{ fontSize: '0.8rem', color: '#334155', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={label}>
+                    {label}
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: '#0f172a', marginLeft: '1rem' }}>
+                  ${val.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <div className="card">
+        <h2 style={{ marginBottom: '1rem', color: 'var(--text-dark)', fontSize: '1.2rem' }}>📊 Filtro Principal de Presupuestos</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '2rem' }}>
+          <div className="form-group">
+            <label style={{ fontWeight: 'bold' }}>Filtrar por Proyecto</label>
+            <input 
+              list="proyectos-list"
+              className="input-field"
+              placeholder="Escribe o selecciona el ID del Proyecto..."
+              value={selectedProjectId}
+              onChange={(e) => {
+                setSelectedProjectId(e.target.value);
+                setSelectedEtapa(''); // Reset stage on project change
+                if (e.target.value !== 'CONSOLIDADO') {
+                  setSelectedClientFilter(''); // Reset client filter if a specific project is selected
+                }
+              }}
+              style={{ marginTop: '0.5rem' }}
+            />
+            <datalist id="proyectos-list">
+              <option value="CONSOLIDADO">🏢 CONSOLIDADO / GENERAL</option>
+              {proyectosData
+                .filter(p => !selectedClientFilter || selectedClientFilter === 'Todos' || (p['Cliente'] || p['Cliente'] || 'Desconocido') === selectedClientFilter)
+                .map((p, i) => (
+                <option key={i} value={p['Código Proyecto']}>{p['Nombre Proyecto']}</option>
+              ))}
+            </datalist>
+          </div>
+
+          <div className="form-group">
+            <label style={{ fontWeight: 'bold' }}>Filtrar por Cliente (Aplica al Consolidado)</label>
+            <select
+              className="input-field"
+              value={selectedClientFilter}
+              onChange={(e) => {
+                setSelectedClientFilter(e.target.value);
+                setSelectedEtapa('');
+                if (e.target.value && selectedProjectId !== 'CONSOLIDADO') {
+                  setSelectedProjectId('CONSOLIDADO'); // Automatically switch to consolidado when filtering by client
+                }
+              }}
+              style={{ marginTop: '0.5rem' }}
+            >
+              <option value="">-- Todos los Clientes --</option>
+              {allClientsList.map((c, i) => (
+                <option key={i} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {selectedProjectObj && (
+        <PresupuestoDetalle project={selectedProjectObj} selectedEtapa={selectedEtapa} hideExtraDetails={true}>
+          {filtroCostosJSX}
+          {clientDistributionJSX}
+        </PresupuestoDetalle>
+      )}
+      
+      {selectedProjectId === 'CONSOLIDADO' && (
+        <>
+          {filtroCostosJSX}
+          {clientDistributionJSX}
+          <div className="card" style={{ textAlign: 'center', padding: '3rem 1rem', backgroundColor: '#f8fafc' }}>
+             <h3 style={{ color: '#334155' }}>🏢 Modo Consolidado General Activo</h3>
+             <p style={{ color: '#64748b', fontSize: '0.95rem', marginTop: '0.5rem' }}>El filtro superior muestra la sumatoria global de la Etapa de Costo seleccionada a través de todos los proyectos.</p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
 
 const CalendarBoard = ({ selectedDate, onSelectDate, planillasData = [] }) => {
   const [currentDate, setCurrentDate] = useState(selectedDate || new Date());
@@ -3487,7 +4015,7 @@ const DailySummaryChart = () => {
     datasets: [
       {
         data: [75, 25],
-        backgroundColor: ['#2eb872', '#e0e4e8'],
+        backgroundColor: ['#2563eb', '#e2e8f0'],
         borderWidth: 0,
       },
     ],
@@ -3777,7 +4305,7 @@ const CostoFinanciero = ({ project }) => {
         }
 
         const updatedData = [...currentData, ...filteredNewData];
-        await setDoc(doc(db, collectionName, projectID), { items: updatedData });
+        await setDoc(doc(db, collectionName, projectID), cleanUndefined({ items: updatedData }));
 
         alert(`¡Éxito! Se sincronizaron ${filteredNewData.length} registros nuevos en la nube.`);
 
@@ -3875,7 +4403,7 @@ const CostoFinanciero = ({ project }) => {
 
         {showManualForm && <ManualFormModal onClose={() => setShowManualForm(false)} onSave={async (newData) => {
            const updated = [...planillasData, newData];
-           await setDoc(doc(db, "planillaje_proyectos", projectID), { items: updated });
+           await setDoc(doc(db, "planillaje_proyectos", projectID), cleanUndefined({ items: updated }));
            setShowManualForm(false);
            alert('Planilla sincronizada');
         }} />}
@@ -3960,7 +4488,7 @@ const CostoFinanciero = ({ project }) => {
 
         {showManualForm && <ManualFacturaFormModal onClose={() => setShowManualForm(false)} onSave={async (newData) => {
            const updated = [...facturasData, newData];
-           await setDoc(doc(db, "facturas_proyectos", projectID), { items: updated });
+           await setDoc(doc(db, "facturas_proyectos", projectID), cleanUndefined({ items: updated }));
            setShowManualForm(false);
            alert('Factura sincronizada');
         }} />}
@@ -4454,7 +4982,7 @@ const Dashboard = ({ proyectosData, selectedProject, setSelectedProject }) => {
 
   const clients = Object.keys(clientStats);
   const projectCounts = clients.map(c => clientStats[c].count);
-  const colors = ['#0ea5e9', '#8b5cf6', '#f59e0b', '#10b981', '#ef4444', '#6366f1', '#ec4899', '#f97316'];
+  const colors = ['#1e3a8a', '#1e40af', '#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe'];
 
   const doughnutData = {
     labels: clients,
